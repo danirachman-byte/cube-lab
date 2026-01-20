@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Belajar Bangun Ruang - Workspace Luas</title>
+    <style>
+        body { margin: 0; overflow: hidden; font-family: 'Segoe UI', sans-serif; }
+        #ui {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            background: rgba(255, 255, 255, 0.95);
+            padding: 20px;
+            border-radius: 15px;
+            box-shadow: 0 8px 32px rgba(0,0,0,0.15);
+            width: 260px;
+            z-index: 100;
+        }
+        .control-group { margin-bottom: 20px; }
+        label { display: block; margin-bottom: 8px; font-weight: 600; color: #333; }
+        input[type="color"] { 
+            width: 100%; height: 45px; cursor: pointer; border: 2px solid #ddd; border-radius: 8px; 
+            background: none;
+        }
+        button {
+            width: 100%;
+            padding: 10px;
+            background: #4a90e2;
+            color: white;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            font-weight: bold;
+            transition: background 0.3s;
+        }
+        button:hover { background: #357abd; }
+        .hint { font-size: 0.85em; color: #444; background: #f9f9f9; padding: 10px; border-radius: 8px; }
+        kbd { background: #e0e0e0; border: 1px solid #bbb; padding: 1px 4px; border-radius: 3px; font-family: monospace; }
+        hr { border: 0; border-top: 1px solid #eee; margin: 15px 0; }
+    </style>
+</head>
+<body>
+
+    <div id="ui">
+        <h2 style="margin:0 0 15px 0; font-size: 1.4em; color: #2c3e50;">Kubus Kreatif</h2>
+        
+        <div class="control-group">
+            <label>Pilih Warna:</label>
+            <input type="color" id="colorPicker" value="#4fc3f7">
+            <button id="btnAll" style="margin-top: 10px;">Warnai Semua Kubus</button>
+        </div>
+
+        <div class="hint">
+            <p>🖱️ <b>Klik Kiri:</b> Tambah</p>
+            <p>⌨️ <kbd>Shift</kbd> + <b>Klik:</b> Hapus</p>
+            <p>⌨️ <kbd>Alt</kbd> + <b>Klik:</b> Ubah Warna</p>
+            <hr>
+            <p>🎥 <b>Klik Kanan:</b> Putar Kamera</p>
+            <p>🔍 <b>Scroll:</b> Zoom In/Out</p>
+        </div>
+    </div>
+
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+                "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+            }
+        }
+    </script>
+
+    <script type="module">
+        import * as THREE from 'three';
+        import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+        let camera, scene, renderer, controls;
+        let plane;
+        let pointer, raycaster;
+        let isShiftDown = false;
+        let isAltDown = false;
+
+        const objects = [];
+        const cubeSize = 50;
+        const cubeGeo = new THREE.BoxGeometry(cubeSize, cubeSize, cubeSize);
+
+        init();
+        animate();
+
+        function init() {
+            // 1. Scene & Camera (Warna background dibuat sangat terang/putih bersih)
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0xfcfcfc);
+
+            camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 1, 20000);
+            camera.position.set(800, 1000, 1500);
+
+            // 2. Lantai & Grid Luas (5000 x 5000)
+            const gridSize = 5000;
+            const divisions = 100;
+            const gridHelper = new THREE.GridHelper(gridSize, divisions, 0xcccccc, 0xe8e8e8);
+            scene.add(gridHelper);
+
+            const geometry = new THREE.PlaneGeometry(gridSize, gridSize);
+            geometry.rotateX(-Math.PI / 2);
+            plane = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ visible: false }));
+            scene.add(plane);
+            objects.push(plane);
+
+            // 3. Pencahayaan Lebih Terang
+            // Ambient light untuk menerangi semua sisi (dibuat lebih putih)
+            const ambientLight = new THREE.AmbientLight(0xffffff, 0.8); 
+            scene.add(ambientLight);
+
+            // Directional light untuk bayangan dan dimensi (intensitas ditingkatkan)
+            const directionalLight = new THREE.DirectionalLight(0xffffff, 1.5);
+            directionalLight.position.set(1, 1, 0.5).normalize();
+            scene.add(directionalLight);
+
+            // Menambah satu lampu tambahan dari arah berlawanan agar tidak ada sisi gelap
+            const backLight = new THREE.DirectionalLight(0xffffff, 0.5);
+            backLight.position.set(-1, 0.5, -1).normalize();
+            scene.add(backLight);
+
+            // 4. Renderer
+            renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setPixelRatio(window.devicePixelRatio);
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            document.body.appendChild(renderer.domElement);
+
+            // 5. Orbit Controls
+            controls = new OrbitControls(camera, renderer.domElement);
+            controls.enableDamping = true; // Gerakan kamera lebih halus
+            controls.dampingFactor = 0.05;
+
+            // 6. Interaksi
+            raycaster = new THREE.Raycaster();
+            pointer = new THREE.Vector2();
+
+            document.addEventListener('mousedown', onPointerDown);
+            document.addEventListener('keydown', onDocumentKeyDown);
+            document.addEventListener('keyup', onDocumentKeyUp);
+            window.addEventListener('resize', onWindowResize);
+
+            // Tombol Ubah Semua
+            document.getElementById('btnAll').addEventListener('click', () => {
+                const color = document.getElementById('colorPicker').value;
+                objects.forEach(obj => {
+                    if (obj !== plane) obj.material.color.set(color);
+                });
+            });
+        }
+
+        function onPointerDown(event) {
+            // Hindari klik jika mengenai panel UI
+            if (event.target.closest('#ui')) return;
+
+            pointer.set((event.clientX / window.innerWidth) * 2 - 1, -(event.clientY / window.innerHeight) * 2 + 1);
+            raycaster.setFromCamera(pointer, camera);
+
+            const intersects = raycaster.intersectObjects(objects, false);
+
+            if (intersects.length > 0) {
+                const intersect = intersects[0];
+                const selectedColor = document.getElementById('colorPicker').value;
+
+                if (isShiftDown) { // HAPUS
+                    if (intersect.object !== plane) {
+                        scene.remove(intersect.object);
+                        objects.splice(objects.indexOf(intersect.object), 1);
+                    }
+                } 
+                else if (isAltDown) { // UBAH WARNA SATUAN
+                    if (intersect.object !== plane) {
+                        intersect.object.material.color.set(selectedColor);
+                    }
+                }
+                else { // TAMBAH KUBUS
+                    const cubeMat = new THREE.MeshLambertMaterial({ color: selectedColor });
+                    const voxel = new THREE.Mesh(cubeGeo, cubeMat);
+                    
+                    voxel.position.copy(intersect.point).add(intersect.face.normal);
+                    voxel.position.divideScalar(cubeSize).floor().multiplyScalar(cubeSize).addScalar(cubeSize/2);
+                    
+                    // Garis tepi (outline) dibuat abu-abu gelap agar kontras tapi bersih
+                    const edges = new THREE.EdgesGeometry(cubeGeo);
+                    const line = new THREE.LineSegments(edges, new THREE.LineBasicMaterial({ color: 0x333333 }));
+                    voxel.add(line);
+
+                    scene.add(voxel);
+                    objects.push(voxel);
+                }
+            }
+        }
+
+        function onDocumentKeyDown(event) {
+            if (event.keyCode === 16) isShiftDown = true;
+            if (event.keyCode === 18) isAltDown = true;
+        }
+
+        function onDocumentKeyUp(event) {
+            if (event.keyCode === 16) isShiftDown = false;
+            if (event.keyCode === 18) isAltDown = false;
+        }
+
+        function onWindowResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            controls.update();
+            renderer.render(scene, camera);
+        }
+    </script>
+</body>
+</html>
